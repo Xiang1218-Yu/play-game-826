@@ -8,24 +8,12 @@ export class CombatSystem {
         this.damageNumbers = [];
     }
 
-    update(deltaTime, ships, gravitySystem) {
+    update(deltaTime) {
         for (const projectile of [...this.projectiles]) {
             projectile.update(deltaTime);
-            
+
             if (projectile.isDead) {
                 this.removeProjectile(projectile);
-                continue;
-            }
-            
-            for (const ship of ships) {
-                if (ship === projectile.owner || ship.hull <= 0) continue;
-                
-                const dist = projectile.position.distanceTo(ship.position);
-                if (dist < ship.radius + projectile.radius) {
-                    this.hitShip(ship, projectile);
-                    this.removeProjectile(projectile);
-                    break;
-                }
             }
         }
         
@@ -61,6 +49,14 @@ export class CombatSystem {
         if (destroyed) {
             this.createExplosion(ship.position.x, ship.position.y, ship.radius * 2);
         }
+
+        return destroyed;
+    }
+
+    reset() {
+        this.projectiles = [];
+        this.explosions = [];
+        this.damageNumbers = [];
     }
 
     removeProjectile(projectile) {
@@ -207,6 +203,10 @@ export class AISystem {
         for (const [factionId, ships] of this.factionShips) {
             this.factionShips.set(factionId, ships.filter(s => s.hull > 0));
         }
+    }
+
+    reset() {
+        this.factionShips.clear();
     }
 
     getFactionShips(factionId) {

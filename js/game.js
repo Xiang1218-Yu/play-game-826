@@ -149,6 +149,13 @@ export class Game {
     }
 
     startNewGame() {
+        // 清理上一局的残留状态，避免旧飞船/投射物/引力实体污染新局
+        this.ships = [];
+        this.projectiles = [];
+        this.gravitySystem.clear();
+        this.combatSystem.reset();
+        this.aiSystem.reset();
+
         const generator = new GalaxyGenerator(Date.now());
         this.galaxy = generator.generateGalaxy('银河', 30);
         
@@ -204,8 +211,12 @@ export class Game {
         this.isPaused = false;
         this.isRunning = true;
         this.lastTime = performance.now();
-        this.gameLoop();
-        
+
+        if (!this.gameLoopActive) {
+            this.gameLoopActive = true;
+            this.gameLoop();
+        }
+
         this.ui.showCentralMessage('欢迎来到星际征途！', 3000);
     }
 
@@ -233,13 +244,19 @@ export class Game {
 
     setupGravitySystem() {
         if (!this.currentSystem) return;
-        
+
+        this.gravitySystem.clear();
+
         const bodies = this.currentSystem.getCelestialBodies();
         for (const body of bodies) {
             this.gravitySystem.addBody(body);
         }
-        
-        this.gravitySystem.addBody(this.playerShip);
+
+        for (const ship of this.ships) {
+            if (ship.hull > 0 && !ship.isDestroyed) {
+                this.gravitySystem.addBody(ship);
+            }
+        }
     }
 
     createStations() {
@@ -264,7 +281,10 @@ export class Game {
     }
 
     gameLoop() {
-        if (!this.isRunning) return;
+        if (!this.isRunning) {
+            this.gameLoopActive = false;
+            return;
+        }
         
         const currentTime = performance.now();
         const deltaTime = Math.min((currentTime - this.lastTime) / 1000, 0.1);
@@ -291,25 +311,13 @@ export class Game {
             }
         }
         
-        for (const ship of this.ships) {
-            if (!ship.isPlayer) {
-                this.gravitySystem.removeBody(ship);
-            }
-        }
-        
         this.currentSystem.update(deltaTime);
-        
-        for (const ship of this.ships) {
-            if (!ship.isPlayer && ship.hull > 0) {
-                this.gravitySystem.addBody(ship);
-            }
-        }
-        
+
         this.gravitySystem.update(deltaTime);
-        
+
         this.aiSystem.update(deltaTime, this.ships, this.playerShip, this.combatSystem, this.civilizationEvolution);
-        
-        this.combatSystem.update(deltaTime, this.ships, this.gravitySystem);
+
+        this.combatSystem.update(deltaTime);
         
         this.resourceMining.update(deltaTime, this.playerShip);
         
@@ -398,32 +406,47 @@ export class Game {
     checkCollisions() {
         for (const projectile of this.combatSystem.projectiles) {
             if (projectile.isDead) continue;
-            
+
             for (const ship of this.ships) {
-                if (ship === projectile.owner || ship.hull <= 0) continue;
-                
+                if (ship === projectile.owner || ship.hull <= 0 || ship.isDestroyed) continue;
+
                 const dist = projectile.position.distanceTo(ship.position);
                 if (dist < ship.radius + projectile.radius) {
-                    this.combatSystem.hitShip(ship, projectile);
+                    const destroyed = this.combatSystem.hitShip(ship, projectile);
                     projectile.isDead = true;
-                    
-                    if (ship.hull <= 0) {
-                        const faction = this.civilizationEvolution.getFactionById(ship.factionId);
-                        if (faction) {
-                            this.civilizationEvolution.playerActionImpact(faction, 'kill_ships', 1);
-                        }
-                        
-                        for (const mission of this.missionSystem.activeMissions) {
-                            this.missionSystem.updateMissionProgress(mission, 'kill', {});
-                        }
+
+                    if (destroyed) {
+                        this.settleShipKill(ship, projectile.owner);
                     }
+                    break;
                 }
             }
         }
     }
 
+    settleShipKill(ship, killer) {
+        if (!ship || ship.killSettled) return;
+        ship.killSettled = true;
+
+        this.gravitySystem.removeBody(ship);
+
+        this.civilizationEvolution.recordShipKill(killer, ship);
+
+        if (killer && killer.isPlayer) {
+            for (const mission of [...this.missionSystem.activeMissions]) {
+                this.missionSystem.updateMissionProgress(mission, 'kill', {});
+            }
+        }
+    }
+
     cleanupDeadShips() {
-        this.ships = this.ships.filter(s => s.hull > 0);
+        for (const ship of this.ships) {
+            if (ship.hull <= 0 || ship.isDestroyed) {
+                this.settleShipKill(ship, null);
+                this.gravitySystem.removeBody(ship);
+            }
+        }
+        this.ships = this.ships.filter(s => s.hull > 0 && !s.isDestroyed);
     }
 
     render() {

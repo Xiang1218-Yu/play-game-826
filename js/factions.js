@@ -419,7 +419,8 @@ export class CivilizationEvolution {
             }
         }
         
-        war.warMomentum = (war.warMomentum || 0) + 1;
+        // 动量按实际获胜方变化：进攻方获胜 +1，防守方获胜 -1
+        war.warMomentum = (war.warMomentum || 0) + (winner.id === war.attackerId ? 1 : -1);
     }
 
     tryEndWar(war, attacker, defender) {
@@ -626,6 +627,55 @@ export class CivilizationEvolution {
             (a.f1 === f1.id && a.f2 === f2.id) ||
             (a.f1 === f2.id && a.f2 === f1.id)
         );
+    }
+
+    recordShipKill(killer, victim) {
+        const victimFaction = this.getFactionById(victim.factionId);
+        if (!victimFaction) return;
+
+        if (killer && killer.isPlayer) {
+            this.playerActionImpact(victimFaction, 'kill_ships', 1);
+            this.applyWarLoss(victimFaction);
+            return;
+        }
+
+        const killerFaction = killer && killer.factionId ? this.getFactionById(killer.factionId) : null;
+        if (!killerFaction || killerFaction.id === victimFaction.id) return;
+
+        killerFaction.modifyRelation(victimFaction.id, -0.02);
+        victimFaction.modifyRelation(killerFaction.id, -0.02);
+
+        const war = this.wars.find(w =>
+            (w.attackerId === killerFaction.id && w.defenderId === victimFaction.id) ||
+            (w.attackerId === victimFaction.id && w.defenderId === killerFaction.id)
+        );
+        if (war) {
+            war.warMomentum = (war.warMomentum || 0) + (war.attackerId === killerFaction.id ? 1 : -1);
+        }
+    }
+
+    // 玩家击杀造成的战争损耗：受害者所在战争的对手受益，双方关系同步恶化
+    applyWarLoss(faction) {
+        for (const war of this.wars) {
+            let opponentId = null;
+            let momentumDelta = 0;
+            if (war.attackerId === faction.id) {
+                opponentId = war.defenderId;
+                momentumDelta = -1;
+            } else if (war.defenderId === faction.id) {
+                opponentId = war.attackerId;
+                momentumDelta = 1;
+            } else {
+                continue;
+            }
+
+            const opponent = this.getFactionById(opponentId);
+            if (opponent) {
+                faction.modifyRelation(opponent.id, -0.02);
+                opponent.modifyRelation(faction.id, -0.02);
+            }
+            war.warMomentum = (war.warMomentum || 0) + momentumDelta;
+        }
     }
 
     playerActionImpact(faction, actionType, magnitude = 1) {
