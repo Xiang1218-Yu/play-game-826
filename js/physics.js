@@ -57,6 +57,10 @@ export class GravitySystem {
         return body;
     }
 
+    reset() {
+        this.bodies.length = 0;
+    }
+
     removeBody(body) {
         const index = this.bodies.indexOf(body);
         if (index > -1) {

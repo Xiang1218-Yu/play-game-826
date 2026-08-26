@@ -52,6 +52,10 @@ export class Game {
         this.isRunning = false;
         this.isPaused = true;
         this.lastTime = 0;
+        // Identifies the currently active game loop. Every startNewGame() bumps
+        // this, so any older requestAnimationFrame chain sees a stale id and
+        // stops itself — preventing multiple loops from stacking.
+        this.loopId = 0;
         
         this.galaxy = null;
         this.currentSystem = null;
@@ -149,6 +153,16 @@ export class Game {
     }
 
     startNewGame() {
+        // Clear all per-session state so a previous game's ships, projectiles
+        // and gravity bodies never leak into (and pollute) the new game.
+        this.gravitySystem.reset();
+        this.combatSystem.reset();
+        this.aiSystem.reset();
+        this.resourceMining.reset();
+        this.ships = [];
+        this.projectiles = [];
+        this.playerShip = null;
+        
         const generator = new GalaxyGenerator(Date.now());
         this.galaxy = generator.generateGalaxy('银河', 30);
         
@@ -204,7 +218,10 @@ export class Game {
         this.isPaused = false;
         this.isRunning = true;
         this.lastTime = performance.now();
-        this.gameLoop();
+        // New loop generation: retires any loop chain still running from a
+        // previous game so exactly one loop is ever active.
+        this.loopId++;
+        this.gameLoop(this.loopId);
         
         this.ui.showCentralMessage('欢迎来到星际征途！', 3000);
     }
@@ -263,7 +280,10 @@ export class Game {
         this.currentSystem.addStation(station);
     }
 
-    gameLoop() {
+    gameLoop(loopId) {
+        // A newer game loop (from another startNewGame) has taken over; let this
+        // stale chain die so loops never stack.
+        if (loopId !== this.loopId) return;
         if (!this.isRunning) return;
         
         const currentTime = performance.now();
@@ -277,10 +297,18 @@ export class Game {
         this.justPressed = {};
         this.render();
         
-        requestAnimationFrame(() => this.gameLoop());
+        requestAnimationFrame(() => this.gameLoop(loopId));
     }
 
     update(deltaTime) {
+        // If the player has been destroyed, run the death lifecycle exactly once
+        // (full physics removal + game stop) instead of continuing to simulate a
+        // dead player ship.
+        if (this.playerShip && this.playerShip.hull <= 0 && !this.playerShip.isDestroyed) {
+            this.handlePlayerDeath();
+            return;
+        }
+        
         this.handleInput();
         
         for (const station of this.currentSystem.stations) {
@@ -317,7 +345,7 @@ export class Game {
         
         this.civilizationEvolution.update(deltaTime);
         
-        this.checkCollisions();
+        this.settleKills();
         
         this.cleanupDeadShips();
         
@@ -395,35 +423,86 @@ export class Game {
         }
     }
 
-    checkCollisions() {
-        for (const projectile of this.combatSystem.projectiles) {
-            if (projectile.isDead) continue;
+    settleKills() {
+        // Each destroyed ship is reported once by the combat system. We settle
+        // its full consequences (mission progress, reputation, faction/war
+        // impact) exactly once and mark it destroyed so nothing re-settles it.
+        const kills = this.combatSystem.drainKills();
+        for (const { ship, killer } of kills) {
+            if (ship.isDestroyed) continue;
             
-            for (const ship of this.ships) {
-                if (ship === projectile.owner || ship.hull <= 0) continue;
-                
-                const dist = projectile.position.distanceTo(ship.position);
-                if (dist < ship.radius + projectile.radius) {
-                    this.combatSystem.hitShip(ship, projectile);
-                    projectile.isDead = true;
-                    
-                    if (ship.hull <= 0) {
-                        const faction = this.civilizationEvolution.getFactionById(ship.factionId);
-                        if (faction) {
-                            this.civilizationEvolution.playerActionImpact(faction, 'kill_ships', 1);
-                        }
-                        
-                        for (const mission of this.missionSystem.activeMissions) {
-                            this.missionSystem.updateMissionProgress(mission, 'kill', {});
-                        }
-                    }
+            // The player is never settled as a generic faction victim: route it
+            // to the dedicated, idempotent death handler so the full death
+            // lifecycle always runs exactly once regardless of the kill source.
+            if (ship === this.playerShip || ship.isPlayer) {
+                this.handlePlayerDeath();
+                continue;
+            }
+            
+            ship.isDestroyed = true;
+            
+            const victimFaction = this.civilizationEvolution.getFactionById(ship.factionId);
+            const killedByPlayer = killer === this.playerShip || (killer && killer.isPlayer);
+            
+            if (killedByPlayer) {
+                if (victimFaction) {
+                    this.civilizationEvolution.playerActionImpact(victimFaction, 'kill_ships', 1);
                 }
+                
+                for (const mission of this.missionSystem.activeMissions) {
+                    this.missionSystem.updateMissionProgress(mission, 'kill', {});
+                }
+            } else if (killer && killer.factionId) {
+                // AI-on-AI kill: update relations and war momentum according to
+                // the killer's faction, not just a blanket power loss.
+                const killerFaction = this.civilizationEvolution.getFactionById(killer.factionId);
+                this.civilizationEvolution.factionKillImpact(killerFaction, victimFaction);
+            }
+            
+            // Reflect the loss in the wider faction/war state regardless of who
+            // pulled the trigger, weakening the destroyed ship's faction.
+            if (victimFaction) {
+                victimFaction.militaryPower = Math.max(10, victimFaction.militaryPower - 5);
             }
         }
     }
 
+    handlePlayerDeath() {
+        // Complete, one-time teardown of the player ship. Guarded by isDestroyed
+        // so it settles exactly once no matter how death is detected (combat
+        // kill via settleKills, or the top-of-update hull check).
+        const player = this.playerShip;
+        if (!player || player.isDestroyed) return;
+        player.isDestroyed = true;
+        
+        this.combatSystem.createExplosion(player.position.x, player.position.y, player.radius * 3);
+        this.gravitySystem.removeBody(player);
+        this.ships = this.ships.filter(s => s !== player);
+        
+        this.isRunning = false;
+        this.isPaused = true;
+        this.ui.showCentralMessage('飞船已被摧毁', 4000);
+        this.ui.returnToMainMenu();
+    }
+
     cleanupDeadShips() {
-        this.ships = this.ships.filter(s => s.hull > 0);
+        // Remove every dead/destroyed ship from the gravity simulation before
+        // dropping it from the ship list, so no corpse keeps pulling other
+        // bodies once it is no longer iterated by the per-frame gravity sync.
+        const survivors = [];
+        for (const ship of this.ships) {
+            if (ship.hull > 0) {
+                survivors.push(ship);
+            } else {
+                this.gravitySystem.removeBody(ship);
+            }
+        }
+        this.ships = survivors;
+        
+        // Purge dead ships from the AI faction index in the same cleanup phase,
+        // so a ship destroyed this frame never lingers in the index (which is
+        // otherwise only pruned at the start of the next AI update).
+        this.aiSystem.cleanupDeadShips();
     }
 
     render() {
