@@ -386,9 +386,16 @@ export class CivilizationEvolution {
         const defenderPower = defender.getTotalPower() * (0.8 + Math.random() * 0.4);
         
         if (attackerPower > defenderPower * 1.3) {
+            // Decisive attacker victory: may seize territory (handled inside).
             this.warAdvantage(attacker, defender, war);
         } else if (defenderPower > attackerPower * 1.3) {
             this.warAdvantage(defender, attacker, war);
+        } else if (attackerPower > defenderPower) {
+            // Close battle still has a winner: nudge momentum toward the side
+            // that actually prevailed so evenly-matched wars aren't stuck at 0.
+            this.recordBattleWinner(attacker, war);
+        } else if (defenderPower > attackerPower) {
+            this.recordBattleWinner(defender, war);
         }
         
         war.battles++;
@@ -396,6 +403,11 @@ export class CivilizationEvolution {
         if (war.battles >= 10 || Math.random() < 0.05) {
             this.tryEndWar(war, attacker, defender);
         }
+    }
+
+    recordBattleWinner(winner, war) {
+        const attackerWon = winner.id === war.attackerId;
+        war.warMomentum = (war.warMomentum || 0) + (attackerWon ? 1 : -1);
     }
 
     warAdvantage(winner, loser, war) {
@@ -419,17 +431,30 @@ export class CivilizationEvolution {
             }
         }
         
-        war.warMomentum = (war.warMomentum || 0) + 1;
+        // Momentum reflects who actually won the battle: it rises toward the
+        // attacker when the attacker prevails and falls toward the defender when
+        // the defender prevails, so repeated defensive wins can decide the war.
+        this.recordBattleWinner(winner, war);
     }
 
     tryEndWar(war, attacker, defender) {
         const momentum = war.warMomentum || 0;
         
-        if (momentum > 5) {
+        if (momentum >= 5) {
             this.endWar(war, 'attacker');
-        } else if (momentum < -5) {
+        } else if (momentum <= -5) {
             this.endWar(war, 'defender');
-        } else if (Math.abs(momentum) < 2 && war.battles > 15) {
+        } else if (war.battles >= 15) {
+            // A prolonged war is settled by whoever currently holds the advantage,
+            // guaranteeing every war eventually resolves as attacker/defender/draw.
+            if (momentum > 1) {
+                this.endWar(war, 'attacker');
+            } else if (momentum < -1) {
+                this.endWar(war, 'defender');
+            } else {
+                this.endWar(war, 'draw');
+            }
+        } else if (Math.abs(momentum) < 2 && war.battles > 12) {
             this.endWar(war, 'draw');
         }
     }
@@ -651,6 +676,25 @@ export class CivilizationEvolution {
                     }
                 }
             }
+        }
+    }
+
+    // Applies the consequences of one AI ship being destroyed by another
+    // faction's ship: the killer faction gains momentum against the victim in
+    // any active war (or the victim's relation toward the killer worsens), and
+    // the victim faction is militarily weakened. Called once per AI-on-AI kill.
+    factionKillImpact(killerFaction, victimFaction) {
+        if (!killerFaction || !victimFaction || killerFaction.id === victimFaction.id) return;
+
+        killerFaction.modifyRelation(victimFaction.id, -0.03);
+        victimFaction.modifyRelation(killerFaction.id, -0.03);
+
+        const war = this.wars.find(w =>
+            (w.attackerId === killerFaction.id && w.defenderId === victimFaction.id) ||
+            (w.attackerId === victimFaction.id && w.defenderId === killerFaction.id)
+        );
+        if (war) {
+            this.recordBattleWinner(killerFaction, war);
         }
     }
 

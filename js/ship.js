@@ -337,6 +337,11 @@ export class Ship extends PhysicsBody {
         
         this.isPlayer = false;
         this.factionId = null;
+
+        // Lifecycle flags: `isDestroyed` marks a ship whose destruction has been
+        // fully settled (kill credited, removed from physics) so it is never
+        // processed or settled twice.
+        this.isDestroyed = false;
         
         this.ai = null;
         this.target = null;

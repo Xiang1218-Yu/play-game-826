@@ -6,6 +6,16 @@ export class CombatSystem {
         this.projectiles = [];
         this.explosions = [];
         this.damageNumbers = [];
+        // Kills detected this frame, drained by the game to settle missions,
+        // reputation and war impact exactly once per destroyed ship.
+        this.pendingKills = [];
+    }
+
+    reset() {
+        this.projectiles.length = 0;
+        this.explosions.length = 0;
+        this.damageNumbers.length = 0;
+        this.pendingKills.length = 0;
     }
 
     update(deltaTime, ships, gravitySystem) {
@@ -18,7 +28,7 @@ export class CombatSystem {
             }
             
             for (const ship of ships) {
-                if (ship === projectile.owner || ship.hull <= 0) continue;
+                if (ship === projectile.owner || ship.hull <= 0 || ship.isDestroyed) continue;
                 
                 const dist = projectile.position.distanceTo(ship.position);
                 if (dist < ship.radius + projectile.radius) {
@@ -48,6 +58,10 @@ export class CombatSystem {
     }
 
     hitShip(ship, projectile) {
+        // A ship whose destruction was already settled must not take further
+        // damage or generate another kill.
+        if (ship.hull <= 0 || ship.isDestroyed) return;
+
         const destroyed = ship.takeDamage(projectile.damage);
         
         this.damageNumbers.push({
@@ -60,7 +74,18 @@ export class CombatSystem {
         
         if (destroyed) {
             this.createExplosion(ship.position.x, ship.position.y, ship.radius * 2);
+            // Record the kill once, tagged with the attacker so the game can
+            // credit the correct killer's missions/reputation/faction impact.
+            this.pendingKills.push({ ship, killer: projectile.owner });
         }
+    }
+
+    // Hand off (and clear) the kills detected since the last drain so each
+    // valid kill is settled exactly once.
+    drainKills() {
+        const kills = this.pendingKills;
+        this.pendingKills = [];
+        return kills;
     }
 
     removeProjectile(projectile) {
@@ -138,6 +163,10 @@ export class CombatSystem {
 export class AISystem {
     constructor() {
         this.factionShips = new Map();
+    }
+
+    reset() {
+        this.factionShips.clear();
     }
 
     spawnFactionShip(faction, system, position) {
@@ -218,6 +247,11 @@ export class ResourceMining {
     constructor() {
         this.miningTargets = [];
         this.miningProgress = new Map();
+    }
+
+    reset() {
+        this.miningTargets.length = 0;
+        this.miningProgress.clear();
     }
 
     startMining(ship, target) {
