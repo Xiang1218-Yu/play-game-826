@@ -344,6 +344,9 @@ export class Ship extends PhysicsBody {
         
         this.thrusting = false;
         this.braking = false;
+
+        this.isDestroyed = false;
+        this.killSettled = false;
     }
 
     installModule(slotIndex, moduleId) {
@@ -471,7 +474,11 @@ export class Ship extends PhysicsBody {
         if (amount > 0) {
             this.hull -= amount;
         }
-        
+
+        if (this.hull <= 0) {
+            this.isDestroyed = true;
+        }
+
         return this.hull <= 0;
     }
 
