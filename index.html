@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>星际征途 - 硬核太空沙盒RPG</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="hud">
+            <div class="hud-panel top-left">
+                <div class="ship-status">
+                    <h3>飞船状态</h3>
+                    <div class="stat-bar">
+                        <span>护盾</span>
+                        <div class="bar"><div class="bar-fill shield" id="shieldBar"></div></div>
+                        <span id="shieldValue">100/100</span>
+                    </div>
+                    <div class="stat-bar">
+                        <span>船体</span>
+                        <div class="bar"><div class="bar-fill hull" id="hullBar"></div></div>
+                        <span id="hullValue">100/100</span>
+                    </div>
+                    <div class="stat-bar">
+                        <span>能量</span>
+                        <div class="bar"><div class="bar-fill energy" id="energyBar"></div></div>
+                        <span id="energyValue">100/100</span>
+                    </div>
+                    <div class="stat-bar">
+                        <span>燃料</span>
+                        <div class="bar"><div class="bar-fill fuel" id="fuelBar"></div></div>
+                        <span id="fuelValue">100/100</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hud-panel top-right">
+                <div class="galaxy-map">
+                    <h3>星系地图</h3>
+                    <canvas id="minimap" width="200" height="200"></canvas>
+                    <div id="sectorInfo">
+                        <p>当前星区: <span id="currentSector">未知</span></p>
+                        <p>坐标: <span id="coordinates">0, 0</span></p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hud-panel bottom-left">
+                <div class="cargo-panel">
+                    <h3>货舱</h3>
+                    <div id="cargoList"></div>
+                    <p>容量: <span id="cargoUsed">0</span>/<span id="cargoMax">100</span></p>
+                    <p class="credits-display">金币: <span id="creditsValue">0</span>¢</p>
+                </div>
+            </div>
+
+            <div class="hud-panel bottom-right">
+                <div class="mission-panel">
+                    <h3>势力动态</h3>
+                    <div id="factionStatus"></div>
+                </div>
+            </div>
+
+            <div class="central-message" id="centralMessage"></div>
+        </div>
+
+        <div id="mainMenu" class="menu-overlay">
+            <div class="menu-content">
+                <h1>星际征途</h1>
+                <p class="subtitle">STELLAR ODYSSEY</p>
+                <p class="tagline">硬核太空沙盒RPG</p>
+                <div class="menu-buttons">
+                    <button id="newGameBtn" class="menu-btn">新游戏</button>
+                    <button id="continueBtn" class="menu-btn">继续游戏</button>
+                    <button id="settingsBtn" class="menu-btn">设置</button>
+                </div>
+                <div class="menu-info">
+                    <p>自由改装飞船 · 探索无垠星系 · 改变文明命运</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="gameMenu" class="menu-overlay hidden">
+            <div class="menu-content small">
+                <h2>暂停</h2>
+                <div class="menu-buttons">
+                    <button id="resumeBtn" class="menu-btn">继续</button>
+                    <button id="shipBuilderBtn" class="menu-btn">飞船改装</button>
+                    <button id="galaxyMapBtn" class="menu-btn">星系地图</button>
+                    <button id="saveBtn" class="menu-btn">保存游戏</button>
+                    <button id="mainMenuBtn" class="menu-btn">主菜单</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="shipBuilder" class="menu-overlay hidden">
+            <div class="menu-content large">
+                <h2>飞船改装工坊</h2>
+                <div class="ship-builder-content">
+                    <div class="ship-preview">
+                        <canvas id="shipPreviewCanvas" width="300" height="300"></canvas>
+                        <div class="ship-stats">
+                            <p>质量: <span id="shipMass">100</span> t</p>
+                            <p>最大速度: <span id="shipSpeed">200</span> m/s</p>
+                            <p>机动性: <span id="shipMobility">50</span></p>
+                            <p>护盾容量: <span id="shipShield">100</span></p>
+                            <p>船体强度: <span id="shipHull">100</span></p>
+                        </div>
+                    </div>
+                    <div class="ship-modules">
+                        <h3>模块槽位</h3>
+                        <div id="moduleSlots"></div>
+                        <h3>可用模块</h3>
+                        <div id="availableModules"></div>
+                    </div>
+                </div>
+                <button id="closeShipBuilder" class="menu-btn">返回</button>
+            </div>
+        </div>
+
+        <div id="stationMenu" class="menu-overlay hidden">
+            <div class="menu-content large">
+                <h2 id="stationName">空间站</h2>
+                <div class="station-tabs">
+                    <button class="tab-btn active" data-tab="trade">贸易</button>
+                    <button class="tab-btn" data-tab="repair">维修</button>
+                    <button class="tab-btn" data-tab="missions">任务</button>
+                    <button class="tab-btn" data-tab="diplomacy">外交</button>
+                </div>
+                <div class="station-content">
+                    <div id="tradeTab" class="tab-content active"></div>
+                    <div id="repairTab" class="tab-content"></div>
+                    <div id="missionsTab" class="tab-content"></div>
+                    <div id="diplomacyTab" class="tab-content"></div>
+                </div>
+                <button id="closeStation" class="menu-btn">离开空间站</button>
+            </div>
+        </div>
+
+        <div id="cargoDetailPanel" class="menu-overlay hidden">
+            <div class="menu-content small">
+                <h2>货舱详情</h2>
+                <div id="cargoDetailList" class="cargo-detail-list"></div>
+                <div class="cargo-detail-summary">
+                    <p>已用容量: <span id="cargoDetailUsed">0</span>/<span id="cargoDetailMax">100</span></p>
+                    <p>当前金币: <span id="cargoDetailCredits">0</span>¢</p>
+                </div>
+                <button id="closeCargoDetail" class="menu-btn">关闭</button>
+            </div>
+        </div>
+
+        <div id="notification" class="notification hidden"></div>
+    </div>
+
+    <script type="module" src="/js/main.js"></script>
+</body>
+</html>
