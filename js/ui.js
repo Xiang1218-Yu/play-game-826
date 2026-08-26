@@ -543,7 +543,7 @@ export class UIManager {
         }
         
         for (const ship of game.ships) {
-            if (ship === game.playerShip || ship.hull <= 0) continue;
+            if (ship === game.playerShip || ship.isDestroyed || ship.hull <= 0) continue;
             
             const dx = (ship.position.x - game.playerShip.position.x) * scale;
             const dy = (ship.position.y - game.playerShip.position.y) * scale;

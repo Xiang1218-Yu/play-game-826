@@ -89,6 +89,11 @@ export class EconomicSystem {
         this.initMarket();
     }
 
+    reset() {
+        this.tradeRoutes = [];
+        this.initMarket();
+    }
+
     initMarket() {
         for (const [resource, data] of Object.entries(RESOURCE_PRICES)) {
             this.marketPrices[resource] = data.base;
@@ -225,6 +230,11 @@ export class EconomicSystem {
 
 export class BaseBuildingSystem {
     constructor() {
+        this.bases = [];
+        this.constructionQueue = [];
+    }
+
+    reset() {
         this.bases = [];
         this.constructionQueue = [];
     }
@@ -373,6 +383,12 @@ export class BaseBuildingSystem {
 
 export class MissionSystem {
     constructor() {
+        this.activeMissions = [];
+        this.availableMissions = [];
+        this.completedMissions = 0;
+    }
+
+    reset() {
         this.activeMissions = [];
         this.availableMissions = [];
         this.completedMissions = 0;

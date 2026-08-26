@@ -6,6 +6,14 @@ export class CombatSystem {
         this.projectiles = [];
         this.explosions = [];
         this.damageNumbers = [];
+        this.onShipDestroyed = null;
+    }
+
+    reset() {
+        this.projectiles = [];
+        this.explosions = [];
+        this.damageNumbers = [];
+        this.onShipDestroyed = null;
     }
 
     update(deltaTime, ships, gravitySystem) {
@@ -16,9 +24,15 @@ export class CombatSystem {
                 this.removeProjectile(projectile);
                 continue;
             }
+
+            if (projectile.owner && (projectile.owner.isDestroyed || projectile.owner.hull <= 0)) {
+                projectile.isDead = true;
+                this.removeProjectile(projectile);
+                continue;
+            }
             
             for (const ship of ships) {
-                if (ship === projectile.owner || ship.hull <= 0) continue;
+                if (ship === projectile.owner || ship.isDestroyed || ship.hull <= 0) continue;
                 
                 const dist = projectile.position.distanceTo(ship.position);
                 if (dist < ship.radius + projectile.radius) {
@@ -48,7 +62,13 @@ export class CombatSystem {
     }
 
     hitShip(ship, projectile) {
+        if (ship.isDestroyed) return;
+        if (projectile.hasHit) return;
+        if (projectile.owner && (projectile.owner.isDestroyed || projectile.owner.hull <= 0)) return;
+
+        const wasDestroyed = ship.isDestroyed;
         const destroyed = ship.takeDamage(projectile.damage);
+        projectile.hasHit = true;
         
         this.damageNumbers.push({
             x: ship.position.x,
@@ -58,8 +78,11 @@ export class CombatSystem {
             color: destroyed ? '#ff0000' : '#ffaa00'
         });
         
-        if (destroyed) {
+        if (destroyed && !wasDestroyed) {
             this.createExplosion(ship.position.x, ship.position.y, ship.radius * 2);
+            if (this.onShipDestroyed) {
+                this.onShipDestroyed(ship, projectile.owner, projectile);
+            }
         }
     }
 
@@ -68,6 +91,14 @@ export class CombatSystem {
         if (index > -1) {
             this.projectiles.splice(index, 1);
         }
+    }
+
+    removeProjectilesByOwner(owner) {
+        const toRemove = this.projectiles.filter(p => p.owner === owner);
+        for (const p of toRemove) {
+            p.isDead = true;
+        }
+        this.projectiles = this.projectiles.filter(p => p.owner !== owner);
     }
 
     createExplosion(x, y, size) {
@@ -80,11 +111,17 @@ export class CombatSystem {
     }
 
     addProjectiles(projectiles) {
-        this.projectiles.push(...projectiles);
+        const valid = projectiles.filter(p =>
+            p && !p.isDead && (!p.owner || (!p.owner.isDestroyed && p.owner.hull > 0))
+        );
+        this.projectiles.push(...valid);
     }
 
     render(ctx, camera) {
         for (const projectile of this.projectiles) {
+            if (projectile.isDead || projectile.hasHit) continue;
+            if (projectile.owner && (projectile.owner.isDestroyed || projectile.owner.hull <= 0)) continue;
+
             const screenPos = camera.worldToScreen(projectile.position.x, projectile.position.y);
             
             ctx.save();
@@ -140,6 +177,10 @@ export class AISystem {
         this.factionShips = new Map();
     }
 
+    reset() {
+        this.factionShips.clear();
+    }
+
     spawnFactionShip(faction, system, position) {
         const shipTypes = ['scout', 'fighter', 'corvette'];
         const shipType = Utils.randomChoice(shipTypes);
@@ -164,7 +205,7 @@ export class AISystem {
 
     update(deltaTime, ships, playerShip, combatSystem, civilizationEvolution) {
         for (const ship of ships) {
-            if (ship.isPlayer || !ship.ai || ship.hull <= 0) continue;
+            if (ship.isPlayer || !ship.ai || ship.isDestroyed || ship.hull <= 0) continue;
             
             const targets = this.getTargets(ship, ships, playerShip, civilizationEvolution);
             ship.updateAI(deltaTime, targets, combatSystem.projectiles);
@@ -178,7 +219,7 @@ export class AISystem {
         const shipFaction = civilizationEvolution?.getFactionById(ship.factionId);
         
         for (const other of allShips) {
-            if (other === ship || other.hull <= 0) continue;
+            if (other === ship || other.isDestroyed || other.hull <= 0) continue;
             
             if (other.isPlayer) {
                 if (shipFaction) {
@@ -205,7 +246,7 @@ export class AISystem {
 
     cleanupDeadShips() {
         for (const [factionId, ships] of this.factionShips) {
-            this.factionShips.set(factionId, ships.filter(s => s.hull > 0));
+            this.factionShips.set(factionId, ships.filter(s => !s.isDestroyed && s.hull > 0));
         }
     }
 
@@ -218,6 +259,11 @@ export class ResourceMining {
     constructor() {
         this.miningTargets = [];
         this.miningProgress = new Map();
+    }
+
+    reset() {
+        this.miningTargets = [];
+        this.miningProgress.clear();
     }
 
     startMining(ship, target) {
