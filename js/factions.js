@@ -419,7 +419,11 @@ export class CivilizationEvolution {
             }
         }
         
-        war.warMomentum = (war.warMomentum || 0) + 1;
+        if (war.attackerId === winner.id) {
+            war.warMomentum = (war.warMomentum || 0) + 1;
+        } else {
+            war.warMomentum = (war.warMomentum || 0) - 1;
+        }
     }
 
     tryEndWar(war, attacker, defender) {
@@ -431,6 +435,36 @@ export class CivilizationEvolution {
             this.endWar(war, 'defender');
         } else if (Math.abs(momentum) < 2 && war.battles > 15) {
             this.endWar(war, 'draw');
+        } else if (war.battles > 25) {
+            if (momentum > 0) {
+                this.endWar(war, 'attacker');
+            } else if (momentum < 0) {
+                this.endWar(war, 'defender');
+            } else {
+                this.endWar(war, 'draw');
+            }
+        }
+    }
+
+    recordCombatKill(killerFactionId, victimFactionId) {
+        const war = this.wars.find(w =>
+            (w.attackerId === killerFactionId && w.defenderId === victimFactionId) ||
+            (w.attackerId === victimFactionId && w.defenderId === killerFactionId)
+        );
+
+        if (!war) return;
+
+        if (war.attackerId === killerFactionId) {
+            war.warMomentum = (war.warMomentum || 0) + 1;
+        } else {
+            war.warMomentum = (war.warMomentum || 0) - 1;
+        }
+
+        const killerFaction = this.getFactionById(killerFactionId);
+        const victimFaction = this.getFactionById(victimFactionId);
+        if (killerFaction && victimFaction) {
+            killerFaction.modifyRelation(victimFactionId, -0.01);
+            victimFaction.modifyRelation(killerFactionId, -0.01);
         }
     }
 

@@ -344,6 +344,9 @@ export class Ship extends PhysicsBody {
         
         this.thrusting = false;
         this.braking = false;
+
+        this.isDestroyed = false;
+        this.killProcessed = false;
     }
 
     installModule(slotIndex, moduleId) {
@@ -413,6 +416,11 @@ export class Ship extends PhysicsBody {
     }
 
     thrust(direction) {
+        if (this.isDestroyed) {
+            this.thrusting = false;
+            return;
+        }
+
         const cost = this.fuelConsumption * Math.abs(direction);
         if (this.fuel < cost) {
             this.thrusting = false;
@@ -429,10 +437,16 @@ export class Ship extends PhysicsBody {
     }
 
     turn(direction) {
+        if (this.isDestroyed) {
+            this.angularVelocity = 0;
+            return;
+        }
         this.angularVelocity = this.turnSpeed * direction;
     }
 
     fireWeapons(target, currentTime) {
+        if (this.isDestroyed || this.hull <= 0) return [];
+
         const projectiles = [];
         
         for (const weapon of this.weapons) {
@@ -462,6 +476,8 @@ export class Ship extends PhysicsBody {
     }
 
     takeDamage(amount) {
+        if (this.isDestroyed) return true;
+
         if (this.shield > 0) {
             const shieldDamage = Math.min(this.shield, amount);
             this.shield -= shieldDamage;
@@ -472,14 +488,21 @@ export class Ship extends PhysicsBody {
             this.hull -= amount;
         }
         
-        return this.hull <= 0;
+        if (this.hull <= 0) {
+            this.isDestroyed = true;
+        }
+        
+        return this.isDestroyed;
     }
 
     repair(amount) {
+        if (this.isDestroyed) return;
         this.hull = Math.min(this.maxHull, this.hull + amount);
     }
 
     regenerate(deltaTime) {
+        if (this.isDestroyed) return;
+
         if (this.shield < this.maxShield) {
             this.shield = Math.min(this.maxShield, this.shield + this.shieldRegen * deltaTime);
         }
@@ -527,13 +550,14 @@ export class Ship extends PhysicsBody {
     }
 
     updateAI(deltaTime, targets, projectiles) {
+        if (this.isDestroyed) return;
         if (!this.ai || !targets || targets.length === 0) return;
         
         let nearestTarget = null;
         let minDist = Infinity;
         
         for (const target of targets) {
-            if (target === this || target.hull <= 0) continue;
+            if (target === this || target.isDestroyed || target.hull <= 0) continue;
             const dist = this.position.distanceTo(target.position);
             if (dist < minDist) {
                 minDist = dist;
@@ -591,6 +615,12 @@ export class Ship extends PhysicsBody {
     }
 
     update(deltaTime) {
+        if (this.isDestroyed) {
+            this.thrusting = false;
+            this.angularVelocity = 0;
+            return;
+        }
+
         if (this.velocity.length() > this.maxSpeed) {
             this.velocity = this.velocity.normalize().mul(this.maxSpeed);
         }
@@ -610,9 +640,17 @@ export class Projectile extends PhysicsBody {
         this.traveledDistance = 0;
         this.owner = owner;
         this.isDead = false;
+        this.hasHit = false;
     }
 
     update(deltaTime) {
+        if (this.isDead) return;
+
+        if (this.owner && (this.owner.isDestroyed || this.owner.hull <= 0)) {
+            this.isDead = true;
+            return;
+        }
+
         const prevPos = this.position.clone();
         super.update(deltaTime);
         this.traveledDistance += this.position.distanceTo(prevPos);
