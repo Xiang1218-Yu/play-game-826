@@ -6,6 +6,7 @@ export class CombatSystem {
         this.projectiles = [];
         this.explosions = [];
         this.damageNumbers = [];
+        this.killEvents = [];
     }
 
     update(deltaTime, ships, gravitySystem) {
@@ -13,6 +14,11 @@ export class CombatSystem {
             projectile.update(deltaTime);
             
             if (projectile.isDead) {
+                this.removeProjectile(projectile);
+                continue;
+            }
+            
+            if (projectile.owner && projectile.owner.isDead) {
                 this.removeProjectile(projectile);
                 continue;
             }
@@ -60,7 +66,16 @@ export class CombatSystem {
         
         if (destroyed) {
             this.createExplosion(ship.position.x, ship.position.y, ship.radius * 2);
+            this.killEvents.push({ victim: ship, killer: projectile.owner || null });
         }
+
+        return destroyed;
+    }
+
+    drainKillEvents() {
+        const events = this.killEvents;
+        this.killEvents = [];
+        return events;
     }
 
     removeProjectile(projectile) {

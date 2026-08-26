@@ -475,10 +475,10 @@ export class MissionSystem {
     }
 
     updateMissionProgress(mission, eventType, data) {
-        if (!mission.isActive) return;
+        if (!mission.isActive) return false;
         
         const objective = mission.objectives.find(o => o.type === eventType);
-        if (!objective) return;
+        if (!objective) return false;
         
         switch (eventType) {
             case 'kill':
@@ -494,7 +494,10 @@ export class MissionSystem {
         
         if (this.isMissionComplete(mission)) {
             this.completeMission(mission);
+            return true;
         }
+        
+        return false;
     }
 
     isMissionComplete(mission) {
