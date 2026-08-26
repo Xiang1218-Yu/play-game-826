@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node tests/verify-fixes.mjs && node tests/integration-game.mjs"
   },
   "dependencies": {
     "react": "^18.2.0",

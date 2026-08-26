@@ -53,7 +53,9 @@ export class GravitySystem {
     }
 
     addBody(body) {
-        this.bodies.push(body);
+        if (!this.bodies.includes(body)) {
+            this.bodies.push(body);
+        }
         return body;
     }
 
@@ -62,6 +64,10 @@ export class GravitySystem {
         if (index > -1) {
             this.bodies.splice(index, 1);
         }
+    }
+
+    clear() {
+        this.bodies = [];
     }
 
     calculateGravitationalForce(body1, body2) {

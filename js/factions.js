@@ -386,9 +386,11 @@ export class CivilizationEvolution {
         const defenderPower = defender.getTotalPower() * (0.8 + Math.random() * 0.4);
         
         if (attackerPower > defenderPower * 1.3) {
-            this.warAdvantage(attacker, defender, war);
+            this.warAdvantage(attacker, defender, war, 1);
         } else if (defenderPower > attackerPower * 1.3) {
-            this.warAdvantage(defender, attacker, war);
+            this.warAdvantage(defender, attacker, war, -1);
+        } else {
+            war.warMomentum = (war.warMomentum || 0) * 0.9;
         }
         
         war.battles++;
@@ -398,7 +400,7 @@ export class CivilizationEvolution {
         }
     }
 
-    warAdvantage(winner, loser, war) {
+    warAdvantage(winner, loser, war, momentumDelta = 1) {
         const targetSystems = loser.territory.filter(id => {
             const system = this.galaxy.starSystems.find(s => s.id === id);
             return system && winner.territory.some(wId => {
@@ -419,18 +421,47 @@ export class CivilizationEvolution {
             }
         }
         
-        war.warMomentum = (war.warMomentum || 0) + 1;
+        war.warMomentum = Utils.clamp((war.warMomentum || 0) + momentumDelta, -10, 10);
     }
 
     tryEndWar(war, attacker, defender) {
         const momentum = war.warMomentum || 0;
         
-        if (momentum > 5) {
+        if (momentum >= 5) {
             this.endWar(war, 'attacker');
-        } else if (momentum < -5) {
+        } else if (momentum <= -5) {
             this.endWar(war, 'defender');
         } else if (Math.abs(momentum) < 2 && war.battles > 15) {
             this.endWar(war, 'draw');
+        }
+    }
+
+    recordShipKill(killerShip, victimShip) {
+        if (!killerShip || !victimShip) return;
+        if (killerShip === victimShip) return;
+
+        const killer = killerShip.factionId ? this.getFactionById(killerShip.factionId) : null;
+        const victim = victimShip.factionId ? this.getFactionById(victimShip.factionId) : null;
+
+        if (!killer || !victim || killer.id === victim.id) return;
+
+        const war = this.wars.find(w =>
+            (w.attackerId === killer.id && w.defenderId === victim.id) ||
+            (w.attackerId === victim.id && w.defenderId === killer.id)
+        );
+
+        if (war) {
+            const momentumDelta = killer.id === war.attackerId ? 1 : -1;
+            war.warMomentum = Utils.clamp((war.warMomentum || 0) + momentumDelta, -10, 10);
+
+            victim.militaryPower = Math.max(10, victim.militaryPower - 3);
+            killer.militaryPower += 1;
+
+            killer.modifyRelation(victim.id, -0.02);
+            victim.modifyRelation(killer.id, -0.02);
+        } else {
+            killer.modifyRelation(victim.id, -0.01);
+            victim.modifyRelation(killer.id, -0.01);
         }
     }
 

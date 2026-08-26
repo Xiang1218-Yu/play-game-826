@@ -337,6 +337,7 @@ export class Ship extends PhysicsBody {
         
         this.isPlayer = false;
         this.factionId = null;
+        this.isDead = false;
         
         this.ai = null;
         this.target = null;
@@ -462,6 +463,8 @@ export class Ship extends PhysicsBody {
     }
 
     takeDamage(amount) {
+        if (this.isDead) return false;
+        
         if (this.shield > 0) {
             const shieldDamage = Math.min(this.shield, amount);
             this.shield -= shieldDamage;
@@ -472,7 +475,13 @@ export class Ship extends PhysicsBody {
             this.hull -= amount;
         }
         
-        return this.hull <= 0;
+        if (this.hull <= 0) {
+            this.hull = 0;
+            this.isDead = true;
+            return true;
+        }
+        
+        return false;
     }
 
     repair(amount) {
